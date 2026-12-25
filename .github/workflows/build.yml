@@ -1,0 +1,46 @@
+name: Animiru TV
+on:
+  push:
+    paths: ['**.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estrai zip e prepara i sorgenti
+        run: |
+          mkdir kit src
+          unzip -o animiru-tv.zip -d kit
+          cd src
+          git init -q
+          git remote add origin https://github.com/Quickdesh/Animiru
+          git fetch -q --depth 1 origin 112a56a038889d56362af11f8a5979e6d8291543
+          git checkout -q FETCH_HEAD
+          git apply ../kit/tv.patch
+          cp ../kit/tv.keystore app/
+          cp ../kit/keystore.properties .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Compila
+        run: |
+          set -o pipefail
+          cd src
+          ./gradlew assembleRelease 2>&1 | tee ../log.txt
+      - name: Mostra errori
+        if: failure()
+        run: |
+          grep -E "^e: |What went wrong|FAILED|error:" -A3 log.txt | head -60 >> "$GITHUB_STEP_SUMMARY"
+      - name: Pubblica APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=src/app/build/outputs/apk/release
+          cp $out/app-armeabi-v7a-release.apk AnimiruTV-32bit.apk
+          cp $out/app-arm64-v8a-release.apk AnimiruTV-64bit.apk
+          gh release create "tv-${{ github.run_number }}" AnimiruTV-*.apk --title "Animiru TV ${{ github.run_number }}" --notes "Animiru 0.20.1.2 per Android TV"
